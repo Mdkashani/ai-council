@@ -1,8 +1,20 @@
-import { useMemo, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDown, Check, ChevronDown, CircleHelp, Copy, Crown, GitBranch, Menu, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react'
-import { initialModels, makeDemoAnswers } from './lib/mockCouncil'
-import type { CouncilAnswer, CouncilMode, ModelId } from './lib/types'
+import type { CouncilMode } from './lib/types'
+
+type ModelInfo = {
+  id: string
+  name: string
+  description?: string
+  contextLength?: number | null
+}
+type CouncilAnswer = {
+  modelId: string
+  ok: boolean
+  body: string
+  error?: string
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null
+}
 
 const modeLabels: Record<CouncilMode, { title: string; sub: string }> = {
   quick: { title: 'پاسخ سریع', sub: 'پاسخ‌های مستقل و موازی' },
@@ -11,8 +23,12 @@ const modeLabels: Record<CouncilMode, { title: string; sub: string }> = {
 }
 
 export default function App() {
-  const [models, setModels] = useState(initialModels)
-  const [mode, setMode] = useState<CouncilMode>('live')
+  const [catalog, setCatalog] = useState<ModelInfo[]>([])
+  const [selectedModels, setSelectedModels] = useState<string[]>([])
+  const [modelSearch, setModelSearch] = useState('')
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState('')
+  const [mode, setMode] = useState<CouncilMode>('quick')
   const [question, setQuestion] = useState('')
   const [activeQuestion, setActiveQuestion] = useState('')
   const [answers, setAnswers] = useState<CouncilAnswer[]>([])
@@ -21,31 +37,78 @@ export default function App() {
   const [expanded, setExpanded] = useState<string[]>([])
   const [showSettings, setShowSettings] = useState(false)
   const [session, setSession] = useState(1)
-  const enabled = useMemo(() => models.filter(m => m.enabled), [models])
+  const [submitting, setSubmitting] = useState(false)
+  const [requestError, setRequestError] = useState('')
+  const enabled = useMemo(() => selectedModels.map(id => catalog.find(m => m.id === id)).filter((m): m is ModelInfo => Boolean(m)), [selectedModels, catalog])
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase()
+    return catalog.filter(m => !selectedModels.includes(m.id) && (!q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))).slice(0, 15)
+  }, [catalog, modelSearch, selectedModels])
 
-  function startCouncil() {
-    if (!question.trim() || enabled.length < 2) return
-    setActiveQuestion(question.trim())
-    setAnswers(makeDemoAnswers(question.trim(), enabled.map(m => m.id)))
+  useEffect(() => {
+    let active = true
+    fetch('/api/models')
+      .then(async response => {
+        const data = await response.json()
+        if (!response.ok || !data.ok) throw new Error(data.error || 'دریافت فهرست مدل‌ها ناموفق بود')
+        return data.models as ModelInfo[]
+      })
+      .then(models => {
+        if (active) {
+          setCatalog(models)
+          setCatalogError('')
+        }
+      })
+      .catch(error => {
+        if (active) setCatalogError(error instanceof Error ? error.message : 'خطا در ارتباط با سرور')
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  function toggleModel(id: string) {
+    setSelectedModels(prev => prev.includes(id)
+      ? prev.filter(item => item !== id)
+      : prev.length < 6 ? [...prev, id] : prev)
+  }
+
+  async function startCouncil() {
+    if (!question.trim() || selectedModels.length < 1 || submitting) return
+    const submittedQuestion = question.trim()
+    setSubmitting(true)
+    setRequestError('')
+    setActiveQuestion(submittedQuestion)
+    setAnswers([])
     setRound(1)
     setScores({})
-    setExpanded(enabled.map(m => m.id))
-    setQuestion('')
+    setExpanded(selectedModels)
+    try {
+      const response = await fetch('/api/council', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: submittedQuestion, models: selectedModels })
+      })
+      const data = await response.json()
+      if (!response.ok || !data.ok) throw new Error(data.error || 'درخواست شورا ناموفق بود')
+      setAnswers(data.answers as CouncilAnswer[])
+      setQuestion('')
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'خطای نامشخص در دریافت پاسخ‌ها')
+    } finally {
+      setSubmitting(false)
+    }
   }
-  function nextRound() {
-    setRound(r => r + 1)
-    setAnswers(prev => prev.map((a, i) => ({
-      ...a,
-      body: a.body + '\n\n' + (i % 2 === 0
-        ? 'واکنش به دیدگاه دیگران: این استدلال مفید است، اما هنوز برای نتیجه‌گیری کافی نیست. باید شواهد مستقل و معیار ابطال مشخص شود.'
-        : 'پاسخ به نقد شورا: نقد مطرح‌شده بخشی از مسئله را روشن می‌کند. با این حال، پیش از تغییر موضع به داده یا مثال نقض معتبر نیاز داریم.')
-    })))
-  }
+
   function newSession() {
-    setSession(s => s + 1); setAnswers([]); setActiveQuestion(''); setRound(0); setScores({}); setExpanded([])
-  }
-  function toggleModel(id: ModelId) {
-    setModels(prev => prev.map(m => m.id === id ? { ...m, enabled: !m.enabled } : m))
+    setSession(s => s + 1)
+    setAnswers([])
+    setActiveQuestion('')
+    setRound(0)
+    setScores({})
+    setExpanded([])
+    setRequestError('')
   }
   function toggleExpanded(id: string) {
     setExpanded(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
@@ -57,7 +120,7 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><GitBranch size={20}/></div><div><strong>AI COUNCIL</strong><small>HUMAN-LED INTELLIGENCE</small></div></div>
-      <div className="top-actions"><span className="demo-pill"><span/> DEMO MODE</span><button className="icon-btn" onClick={() => setShowSettings(v => !v)} aria-label="تنظیمات"><SlidersHorizontal size={18}/></button><button className="icon-btn mobile-menu" aria-label="منو"><Menu size={19}/></button></div>
+      <div className="top-actions"><span className="demo-pill live-pill"><span/> LIVE API</span><button className="icon-btn" onClick={() => setShowSettings(v => !v)} aria-label="تنظیمات"><SlidersHorizontal size={18}/></button><button className="icon-btn mobile-menu" aria-label="منو"><Menu size={19}/></button></div>
     </header>
 
     <div className="workspace">
@@ -78,44 +141,60 @@ export default function App() {
         </div>
 
         <section className="council-strip">
-          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های فعال در این جلسه</p></div><span className="count">{enabled.length} / 6 فعال</span></div>
-          <div className="model-grid">
-            {models.map(m => <button key={m.id} className={'model-chip ' + (m.enabled ? 'selected' : 'muted')} onClick={() => toggleModel(m.id)}>
-              <span className="avatar" style={{ '--avatar': m.color } as CSSProperties}>{m.initials}</span><span className="model-meta"><b>{m.name}</b><small>{m.provider}</small></span>{m.enabled ? <Check size={14} className="check-icon"/> : <Plus size={14}/>}
+          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های واقعی موجود در OpenRouter را انتخاب کنید</p></div><span className="count">{selectedModels.length} / 6 انتخاب‌شده</span></div>
+          {catalogLoading && <p className="catalog-status">در حال دریافت فهرست مدل‌ها از OpenRouter…</p>}
+          {catalogError && <div className="error-note">{catalogError}</div>}
+          {!catalogLoading && !catalogError && <div className="catalog-picker">
+            <input value={modelSearch} onChange={e => setModelSearch(e.target.value)} placeholder="جست‌وجوی مدل؛ مثلاً GPT، Claude، Gemini…" aria-label="جست‌وجوی مدل"/>
+            <div className="catalog-results">
+              {filteredModels.map(model => <button key={model.id} className="catalog-item" onClick={() => toggleModel(model.id)}>
+                <span><b>{model.name}</b><small>{model.id}</small></span><Plus size={15}/>
+              </button>)}
+              {filteredModels.length === 0 && <p className="catalog-status">مدلی با این عبارت پیدا نشد.</p>}
+            </div>
+          </div>}
+          {enabled.length > 0 && <div className="model-grid selected-grid">
+            {enabled.map((model, index) => <button key={model.id} className="model-chip selected" onClick={() => toggleModel(model.id)} title="برای حذف کلیک کنید">
+              <span className="avatar">{model.name.slice(0, 1).toUpperCase()}</span><span className="model-meta"><b>{model.name}</b><small>{model.id}</small></span><X size={14}/>
             </button>)}
-          </div>
+          </div>}
+          {selectedModels.length >= 6 && <p className="catalog-status">حداکثر شش مدل انتخاب شده است. برای افزودن مدل دیگر، ابتدا یکی را حذف کنید.</p>}
         </section>
 
         <section className="mode-panel">
-          <div className="section-top"><div><h2>حالت جلسه</h2><p>شدت تعامل میان اعضا را مشخص کنید</p></div><CircleHelp size={17} className="muted-icon"/></div>
+          <div className="section-top"><div><h2>حالت جلسه</h2><p>نوع بررسی را مشخص کنید</p></div><CircleHelp size={17} className="muted-icon"/></div>
           <div className="mode-tabs">
             {(Object.keys(modeLabels) as CouncilMode[]).map(key => <button key={key} onClick={() => setMode(key)} className={'mode-tab ' + (mode === key ? 'active' : '')}><b>{modeLabels[key].title}</b><small>{modeLabels[key].sub}</small></button>)}
           </div>
         </section>
 
-        {showSettings && <section className="settings-panel"><div className="section-top"><div><h2>تنظیمات جلسه</h2><p>انتخاب اعضا از همین بخش نیز ممکن است</p></div><button className="icon-btn" onClick={() => setShowSettings(false)}><X size={17}/></button></div><div className="setting-note"><ShieldCheck size={17}/> نسخه فعلی نمایشی است. اتصال امن به APIها در مرحله بعد اضافه می‌شود.</div><div className="setting-row"><span>تعداد دورهای مناظره</span><b>{mode === 'deep' ? '۵ دور پیشنهادی' : mode === 'live' ? '۳ دور پیشنهادی' : '۱ دور'}</b></div></section>}
+        {showSettings && <section className="settings-panel"><div className="section-top"><div><h2>تنظیمات جلسه</h2><p>اتصال مستقیم و امن به OpenRouter</p></div><button className="icon-btn" onClick={() => setShowSettings(false)}><X size={17}/></button></div><div className="setting-note"><ShieldCheck size={17}/> کلید API فقط در Cloudflare Worker نگهداری می‌شود و به مرورگر ارسال نمی‌شود.</div><div className="setting-row"><span>تعداد مدل‌های انتخاب‌شده</span><b>{selectedModels.length} از ۶</b></div></section>}
 
         <section className="composer-card">
           <div className="composer-label"><Sparkles size={16}/> موضوع مورد بررسی</div>
           <textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder="پرسش یا مسئله‌ای را برای بررسی شورا وارد کنید..." rows={3}/>
-          <div className="composer-bottom"><span>{enabled.length < 2 ? 'حداقل دو عضو را فعال کنید' : 'پاسخ‌ها در این نسخه شبیه‌سازی می‌شوند'}</span><button className="send-btn" onClick={startCouncil} disabled={!question.trim() || enabled.length < 2}>شروع جلسه <Send size={16}/></button></div>
+          <div className="composer-bottom"><span>{selectedModels.length === 0 ? 'ابتدا حداقل یک مدل انتخاب کنید' : 'پاسخ مستقیم از مدل‌های انتخاب‌شده دریافت می‌شود'}</span><button className="send-btn" onClick={startCouncil} disabled={!question.trim() || selectedModels.length === 0 || submitting || catalogLoading}>{submitting ? 'در حال دریافت پاسخ‌ها…' : 'شروع جلسه'} <Send size={16}/></button></div>
         </section>
+
+        {requestError && <div className="error-note request-error">{requestError}</div>}
 
         {activeQuestion && <section className="results-section">
           <div className="results-heading"><div><div className="eyebrow">SESSION IN PROGRESS</div><h2>موضوع جلسه</h2><p className="active-question">{activeQuestion}</p></div><span className="round-badge">دور {round}</span></div>
-          <div className="notice"><Activity size={16}/><span>خروجی‌های زیر <b>شبیه‌سازی‌شده (DEMO)</b> هستند؛ هنوز از API مدل‌های واقعی دریافت نشده‌اند.</span></div>
+          {submitting && <div className="catalog-status">درخواست به مدل‌ها ارسال شده؛ منتظر پاسخ هستیم…</div>}
+          <div className="notice"><Activity size={16}/><span>پاسخ‌های این بخش مستقیماً از API مدل‌های انتخاب‌شده دریافت می‌شوند. شکست یک مدل، پاسخ مدل‌های دیگر را متوقف نمی‌کند.</span></div>
           <div className="answer-list">
-            {answers.map((a, index) => {
-              const model = models.find(m => m.id === a.modelId)!
-              const isOpen = expanded.includes(a.modelId)
-              return <article className="answer-card" key={a.modelId}>
-                <div className="answer-head"><div className="answer-identity"><span className="avatar large" style={{ '--avatar': model.color } as CSSProperties}>{model.initials}</span><div><b>{model.name}</b><small>{a.stance}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(a.body)} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(a.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
-                {isOpen && <div className="answer-body">{a.body.split('\n').map((line, i) => line ? <p key={i}>{line}</p> : <div key={i} className="paragraph-gap"/>)}</div>}
-                <div className="score-row"><span>ارزیابی انسانی</span><div className="score-controls">{['دقت','استدلال','وضوح','شواهد'].map((label, j) => <label key={label}><small>{label}</small><select value={scores[a.modelId + j] ?? 0} onChange={e => setScores(s => ({...s, [a.modelId + j]: Number(e.target.value)}))}><option value={0}>—</option>{[20,40,60,80,100].map(v => <option key={v} value={v}>{v}</option>)}</select></label>)}</div></div>
+            {answers.map((answer, index) => {
+              const model = catalog.find(m => m.id === answer.modelId)
+              const isOpen = expanded.includes(answer.modelId)
+              return <article className="answer-card" key={answer.modelId}>
+                <div className="answer-head"><div className="answer-identity"><span className="avatar large">{model?.name.slice(0, 1).toUpperCase() ?? '?'}</span><div><b>{model?.name ?? answer.modelId}</b><small>{answer.ok ? 'پاسخ واقعی مدل' : 'خطای دریافت پاسخ'}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(answer.body || answer.error || '')} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(answer.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
+                {isOpen && <div className="answer-body">{answer.ok ? answer.body.split('\n').map((line, i) => line ? <p key={i}>{line}</p> : <div key={i} className="paragraph-gap"/>) : <p className="model-error">{answer.error || 'پاسخی دریافت نشد'}</p>}</div>}
+                {answer.usage?.total_tokens != null && <div className="token-meta">توکن مصرف‌شده: {answer.usage.total_tokens}</div>}
+                <div className="score-row"><span>ارزیابی انسانی</span><div className="score-controls">{['دقت','استدلال','وضوح','شواهد'].map((label, j) => <label key={label}><small>{label}</small><select value={scores[answer.modelId + j] ?? 0} onChange={e => setScores(s => ({...s, [answer.modelId + j]: Number(e.target.value)}))}><option value={0}>—</option>{[20,40,60,80,100].map(v => <option key={v} value={v}>{v}</option>)}</select></label>)}</div></div>
               </article>
             })}
           </div>
-          {mode !== 'quick' && <div className="debate-actions"><div><b>مرحله بعدی مناظره</b><small>اعضا به استدلال‌های یکدیگر واکنش می‌دهند؛ نتیجه قطعی صادر نمی‌شود.</small></div><button className="secondary-btn" onClick={nextRound}>ادامه مناظره <ArrowDown size={15}/></button></div>}
+          {answers.length > 0 && mode !== 'quick' && <div className="debate-actions"><div><b>مرحله مناظره متقابل</b><small>ارسال پاسخ‌های اولیه فعال است؛ موتور مناظره چندمرحله‌ای در مرحله بعد پیاده‌سازی می‌شود.</small></div><span className="round-badge">در دست توسعه</span></div>}
           <div className="verdict-card"><div className="verdict-icon"><Crown size={19}/></div><div><b>حکم نهایی با شماست</b><p>هیچ مدلی برنده شورا را تعیین نمی‌کند. ارزیابی و نتیجه نهایی متعلق به داور انسانی است.</p></div></div>
         </section>}
         <footer className="footer"><span>AI COUNCIL · PRIVATE WORKSPACE</span><span>ساخته‌شده برای تصمیم‌گیری انسانی</span></footer>
