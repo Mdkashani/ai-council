@@ -2,11 +2,23 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDown, Check, ChevronDown, CircleHelp, Copy, Crown, GitBranch, Menu, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react'
 import type { CouncilMode } from './lib/types'
 
+type ProviderInfo = {
+  id: string
+  name: string
+  configured: boolean
+  access: string
+  catalogOk?: boolean
+  catalogError?: string | null
+  modelCount?: number
+}
 type ModelInfo = {
   id: string
   name: string
   description?: string
   contextLength?: number | null
+  provider: string
+  access: string
+  free?: boolean
 }
 type CouncilAnswer = {
   modelId: string
@@ -24,6 +36,7 @@ const modeLabels: Record<CouncilMode, { title: string; sub: string }> = {
 
 export default function App() {
   const [catalog, setCatalog] = useState<ModelInfo[]>([])
+  const [providers, setProviders] = useState<ProviderInfo[]>([])
   const [selectedModels, setSelectedModels] = useState<string[]>([])
   const [modelSearch, setModelSearch] = useState('')
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -51,6 +64,7 @@ export default function App() {
       .then(async response => {
         const data = await response.json()
         if (!response.ok || !data.ok) throw new Error(data.error || 'دریافت فهرست مدل‌ها ناموفق بود')
+        setProviders((data.providers ?? []) as ProviderInfo[])
         return data.models as ModelInfo[]
       })
       .then(models => {
@@ -141,21 +155,26 @@ export default function App() {
         </div>
 
         <section className="council-strip">
-          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های واقعی موجود در OpenRouter را انتخاب کنید</p></div><span className="count">{selectedModels.length} / 6 انتخاب‌شده</span></div>
-          {catalogLoading && <p className="catalog-status">در حال دریافت فهرست مدل‌ها از OpenRouter…</p>}
+          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های فعال از چند ارائه‌دهنده رسمی را انتخاب کنید</p></div><span className="count">{selectedModels.length} / 6 انتخاب‌شده</span></div>
+          <div className="provider-status-list">
+            {providers.map(provider => <span key={provider.id} className={'provider-status ' + (provider.configured && provider.catalogOk ? 'provider-ready' : provider.configured ? 'provider-warning' : 'provider-off')}>
+              <i/>{provider.name}: {provider.configured ? provider.catalogOk ? provider.modelCount + ' مدل' : 'خطای فهرست' : 'کلید تنظیم نشده'}
+            </span>)}
+          </div>
+          {catalogLoading && <p className="catalog-status">در حال دریافت فهرست مدل‌ها از ارائه‌دهندگان فعال…</p>}
           {catalogError && <div className="error-note">{catalogError}</div>}
           {!catalogLoading && !catalogError && <div className="catalog-picker">
             <input value={modelSearch} onChange={e => setModelSearch(e.target.value)} placeholder="جست‌وجوی مدل؛ مثلاً GPT، Claude، Gemini…" aria-label="جست‌وجوی مدل"/>
             <div className="catalog-results">
               {filteredModels.map(model => <button key={model.id} className="catalog-item" onClick={() => toggleModel(model.id)}>
-                <span><b>{model.name}</b><small>{model.id}</small></span><Plus size={15}/>
+                <span><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')}</small><em>{model.free ? 'رایگان در OpenRouter' : model.access}</em></span><Plus size={15}/>
               </button>)}
-              {filteredModels.length === 0 && <p className="catalog-status">مدلی با این عبارت پیدا نشد.</p>}
+              {filteredModels.length === 0 && <p className="catalog-status">{catalog.length === 0 ? 'هیچ ارائه‌دهنده‌ای هنوز API Key فعال ندارد یا دریافت فهرست مدل‌ها ناموفق بوده است.' : 'مدلی با این عبارت پیدا نشد.'}</p>}
             </div>
           </div>}
           {enabled.length > 0 && <div className="model-grid selected-grid">
             {enabled.map((model, index) => <button key={model.id} className="model-chip selected" onClick={() => toggleModel(model.id)} title="برای حذف کلیک کنید">
-              <span className="avatar">{model.name.slice(0, 1).toUpperCase()}</span><span className="model-meta"><b>{model.name}</b><small>{model.id}</small></span><X size={14}/>
+              <span className="avatar">{model.name.slice(0, 1).toUpperCase()}</span><span className="model-meta"><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')}</small></span><X size={14}/>
             </button>)}
           </div>}
           {selectedModels.length >= 6 && <p className="catalog-status">حداکثر شش مدل انتخاب شده است. برای افزودن مدل دیگر، ابتدا یکی را حذف کنید.</p>}
@@ -168,7 +187,7 @@ export default function App() {
           </div>
         </section>
 
-        {showSettings && <section className="settings-panel"><div className="section-top"><div><h2>تنظیمات جلسه</h2><p>اتصال مستقیم و امن به OpenRouter</p></div><button className="icon-btn" onClick={() => setShowSettings(false)}><X size={17}/></button></div><div className="setting-note"><ShieldCheck size={17}/> کلید API فقط در Cloudflare Worker نگهداری می‌شود و به مرورگر ارسال نمی‌شود.</div><div className="setting-row"><span>تعداد مدل‌های انتخاب‌شده</span><b>{selectedModels.length} از ۶</b></div></section>}
+        {showSettings && <section className="settings-panel"><div className="section-top"><div><h2>تنظیمات اتصال‌دهنده‌ها</h2><p>وضعیت اتصال ارائه‌دهندگان API</p></div><button className="icon-btn" onClick={() => setShowSettings(false)}><X size={17}/></button></div><div className="setting-note"><ShieldCheck size={17}/> کلیدهای API فقط در Cloudflare Worker نگهداری می‌شوند و به مرورگر ارسال نمی‌شوند.</div>{providers.map(provider => <div className="provider-setting" key={provider.id}><div><b>{provider.name}</b><small>{provider.access}</small></div><span className={provider.configured ? 'configured-label' : 'missing-label'}>{provider.configured ? provider.catalogOk ? 'متصل' : 'کلید ثبت شده؛ خطای دریافت مدل' : 'نیازمند API Key'}</span></div>)}<div className="setting-row"><span>تعداد مدل‌های انتخاب‌شده</span><b>{selectedModels.length} از ۶</b></div></section>}
 
         <section className="composer-card">
           <div className="composer-label"><Sparkles size={16}/> موضوع مورد بررسی</div>
