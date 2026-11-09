@@ -1,0 +1,10 @@
+{
+  "name": "AI Council",
+  "short_name": "AI Council",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080e19",
+  "theme_color": "#0b1220",
+  "description": "Human-led multi-model debate and evaluation.",
+  "icons": [{ "src": "/icons/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
