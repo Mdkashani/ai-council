@@ -13,3 +13,29 @@
 
 
 .provider-status-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}.provider-status{display:inline-flex;align-items:center;gap:6px;border:1px solid #2b394b;background:#111d2c;color:#9aabc0;border-radius:20px;padding:6px 9px;font-size:9px}.provider-status i{width:6px;height:6px;border-radius:50%;background:#68788c}.provider-ready{border-color:#285d56;color:#91d8c9;background:#102522}.provider-ready i{background:#55c9a9}.provider-warning{border-color:#66512d;color:#e2c58e;background:#2a2318}.provider-warning i{background:#d9aa55}.provider-off{opacity:.7}.catalog-item em{font-style:normal;font-size:8px;color:#8eb8b1;margin-top:4px;white-space:normal;line-height:1.5}.provider-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #253348}.provider-setting>div{display:flex;flex-direction:column;gap:4px}.provider-setting b{font-size:11px;color:#dce7ef}.provider-setting small{font-size:9px;color:#8394a8}.configured-label,.missing-label{font-size:9px;white-space:nowrap;color:#80d4c3}.missing-label{color:#d0a76b}
+
+.arena-bridge{margin-top:16px;border:1px solid #315b61;background:linear-gradient(135deg,#10232d,#0e1928 72%);border-radius:13px;padding:18px;box-shadow:inset 0 1px 0 #ffffff08}
+.arena-bridge-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.arena-kicker{font:700 9px sans-serif;letter-spacing:1.2px;color:#70c8c0}
+.arena-kicker span{display:inline-block;width:6px;height:6px;background:#58c7ad;border-radius:50%;margin-left:6px}
+.arena-bridge-head h2{font-size:14px;margin:8px 0 4px;color:#e2edf5}
+.arena-bridge-head p{font-size:10px;color:#8fa2b5;margin:0;line-height:1.8}
+.arena-mode-tag{font-size:9px;color:#d8c28d;border:1px solid #5b4a2d;background:#2a2319;padding:6px 9px;border-radius:20px;white-space:nowrap}
+.arena-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.arena-step{display:flex;flex-direction:column;gap:7px;min-width:0;padding:11px;border:1px solid #293d50;background:#101d2c;border-radius:9px}
+.arena-step>b{font:700 10px monospace;color:#62c2b7}
+.arena-step>span{font-size:10px;color:#d1dce8}
+.arena-step>a,.arena-step>button{display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;background:none;border:0;padding:0;color:#83d7cb;text-decoration:none;font-size:9px}
+.arena-step>button:disabled{opacity:.4}
+.arena-step>small{font-size:9px;color:#8294a9}
+.arena-import-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr);gap:10px;margin-top:13px}
+.arena-field{display:flex;flex-direction:column;gap:7px;color:#9aabbd;font-size:10px}
+.arena-field input,.arena-field textarea{width:100%;border:1px solid #2a3d51;background:#091522;border-radius:8px;padding:10px;color:#e6edf5;font:11px 'Vazirmatn',sans-serif;outline:none;line-height:1.8}
+.arena-field textarea{resize:vertical;min-height:90px}
+.arena-field input:focus,.arena-field textarea:focus{border-color:#4aa99f}
+.arena-bridge-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.arena-bridge-foot>span{display:flex;align-items:center;gap:6px;color:#7faaa4;font-size:9px}
+.arena-import-btn{display:flex;align-items:center;gap:7px;background:#36a99d;color:#061a1a;border:0;border-radius:8px;padding:9px 12px;font-size:10px;font-weight:800;white-space:nowrap}
+.arena-import-btn:disabled{opacity:.4;cursor:not-allowed}
+.arena-disclaimer{border-top:1px solid #25394a;padding-top:10px;margin:12px 0 0;color:#74889e;font-size:9px;line-height:1.7}
+@media(max-width:600px){.arena-bridge{padding:14px}.arena-steps{grid-template-columns:1fr;gap:6px}.arena-step{display:grid;grid-template-columns:25px 1fr;align-items:center;gap:5px 8px;padding:9px}.arena-step>b{grid-row:span 2}.arena-step>a,.arena-step>button,.arena-step>small{grid-column:2}.arena-import-grid{grid-template-columns:1fr}.arena-bridge-foot{align-items:flex-start;flex-direction:column}.arena-import-btn{width:100%;justify-content:center}.arena-bridge-head h2{font-size:12px}}
