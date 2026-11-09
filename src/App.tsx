@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Activity, ArrowDown, Check, ChevronDown, CircleHelp, Copy, Crown, GitBranch, Menu, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react'
 import { initialModels, makeDemoAnswers } from './lib/mockCouncil'
 import type { CouncilAnswer, CouncilMode, ModelId } from './lib/types'
@@ -80,7 +81,7 @@ export default function App() {
           <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های فعال در این جلسه</p></div><span className="count">{enabled.length} / 6 فعال</span></div>
           <div className="model-grid">
             {models.map(m => <button key={m.id} className={'model-chip ' + (m.enabled ? 'selected' : 'muted')} onClick={() => toggleModel(m.id)}>
-              <span className="avatar" style={{ '--avatar': m.color } as React.CSSProperties}>{m.initials}</span><span className="model-meta"><b>{m.name}</b><small>{m.provider}</small></span>{m.enabled ? <Check size={14} className="check-icon"/> : <Plus size={14}/>}
+              <span className="avatar" style={{ '--avatar': m.color } as CSSProperties}>{m.initials}</span><span className="model-meta"><b>{m.name}</b><small>{m.provider}</small></span>{m.enabled ? <Check size={14} className="check-icon"/> : <Plus size={14}/>}
             </button>)}
           </div>
         </section>
@@ -108,7 +109,7 @@ export default function App() {
               const model = models.find(m => m.id === a.modelId)!
               const isOpen = expanded.includes(a.modelId)
               return <article className="answer-card" key={a.modelId}>
-                <div className="answer-head"><div className="answer-identity"><span className="avatar large" style={{ '--avatar': model.color } as React.CSSProperties}>{model.initials}</span><div><b>{model.name}</b><small>{a.stance}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(a.body)} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(a.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
+                <div className="answer-head"><div className="answer-identity"><span className="avatar large" style={{ '--avatar': model.color } as CSSProperties}>{model.initials}</span><div><b>{model.name}</b><small>{a.stance}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(a.body)} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(a.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
                 {isOpen && <div className="answer-body">{a.body.split('\n').map((line, i) => line ? <p key={i}>{line}</p> : <div key={i} className="paragraph-gap"/>)}</div>}
                 <div className="score-row"><span>ارزیابی انسانی</span><div className="score-controls">{['دقت','استدلال','وضوح','شواهد'].map((label, j) => <label key={label}><small>{label}</small><select value={scores[a.modelId + j] ?? 0} onChange={e => setScores(s => ({...s, [a.modelId + j]: Number(e.target.value)}))}><option value={0}>—</option>{[20,40,60,80,100].map(v => <option key={v} value={v}>{v}</option>)}</select></label>)}</div></div>
               </article>
