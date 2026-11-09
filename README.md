@@ -40,3 +40,15 @@ Model references use the format `provider::model-id`. Anthropic's Messages API i
 - DeepSeek API is low-cost, not a permanent free tier.
 - OpenRouter free models are identified from the current catalog pricing; availability and rate limits can change.
 - The Worker URL is publicly reachable unless separately protected. Keeping API keys server-side protects the keys, but does not by itself prevent another person from calling a public API endpoint and consuming the account quota. Add Cloudflare Access or an application-level authentication layer before treating the endpoint as private.
+
+## LMArena website handoff
+
+The council UI includes a mobile-friendly LMArena panel. It opens the official Arena website, copies the current council question, and imports a response pasted by the user into the active session under the model name entered by the user.
+
+This first integration is deliberately user-operated:
+- It does not collect Arena cookies, authentication tokens, or reCAPTCHA tokens.
+- It does not impersonate the browser session or call undocumented Arena endpoints.
+- The user signs in and interacts with Arena directly in their own browser.
+- Responses are imported into the same council answer list and can be reviewed alongside API responses.
+
+Automatic session relay is not enabled. The current panel is a functional browser handoff, not an automated Arena API connection.
