@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDown, Check, ChevronDown, CircleHelp, Copy, Crown, GitBranch, Menu, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react'
 import type { CouncilMode } from './lib/types'
+import ArenaBridge from './components/ArenaBridge'
 
 type ProviderInfo = {
   id: string
@@ -52,6 +53,18 @@ export default function App() {
   const [session, setSession] = useState(1)
   const [submitting, setSubmitting] = useState(false)
   const [requestError, setRequestError] = useState('')
+
+  function importArenaAnswer(modelName: string, body: string) {
+    const slug = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    const modelId = `lmarena::${slug}`
+    const model: ModelInfo = { id: modelId, name: modelName, provider: 'lmarena', access: 'واردشده از وب‌سایت LMArena' }
+    setCatalog(prev => [...prev, model])
+    setAnswers(prev => [...prev, { modelId, ok: true, body }])
+    setActiveQuestion(current => current || question.trim() || 'پاسخ واردشده از LMArena')
+    setRound(current => current || 1)
+    setExpanded(prev => [...prev, modelId])
+    setRequestError('')
+  }
   const enabled = useMemo(() => selectedModels.map(id => catalog.find(m => m.id === id)).filter((m): m is ModelInfo => Boolean(m)), [selectedModels, catalog])
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase()
@@ -194,6 +207,8 @@ export default function App() {
           <textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder="پرسش یا مسئله‌ای را برای بررسی شورا وارد کنید..." rows={3}/>
           <div className="composer-bottom"><span>{selectedModels.length === 0 ? 'ابتدا حداقل یک مدل انتخاب کنید' : 'پاسخ مستقیم از مدل‌های انتخاب‌شده دریافت می‌شود'}</span><button className="send-btn" onClick={startCouncil} disabled={!question.trim() || selectedModels.length === 0 || submitting || catalogLoading}>{submitting ? 'در حال دریافت پاسخ‌ها…' : 'شروع جلسه'} <Send size={16}/></button></div>
         </section>
+
+        <ArenaBridge question={activeQuestion || question} onImport={importArenaAnswer} />
 
         {requestError && <div className="error-note request-error">{requestError}</div>}
 
