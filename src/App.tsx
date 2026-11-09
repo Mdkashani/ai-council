@@ -147,7 +147,7 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><GitBranch size={20}/></div><div><strong>AI COUNCIL</strong><small>HUMAN-LED INTELLIGENCE</small></div></div>
-      <div className="top-actions"><span className="demo-pill live-pill"><span/> LIVE API</span><button className="icon-btn" onClick={() => setShowSettings(v => !v)} aria-label="تنظیمات"><SlidersHorizontal size={18}/></button><button className="icon-btn mobile-menu" aria-label="منو"><Menu size={19}/></button></div>
+      <div className="top-actions"><span className="demo-pill live-pill"><span/> LIVE SOURCES</span><button className="icon-btn" onClick={() => setShowSettings(v => !v)} aria-label="تنظیمات"><SlidersHorizontal size={18}/></button><button className="icon-btn mobile-menu" aria-label="منو"><Menu size={19}/></button></div>
     </header>
 
     <div className="workspace">
@@ -168,7 +168,7 @@ export default function App() {
         </div>
 
         <section className="council-strip">
-          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های فعال از چند ارائه‌دهنده رسمی را انتخاب کنید</p></div><span className="count">{selectedModels.length} / 6 انتخاب‌شده</span></div>
+          <div className="section-top"><div><h2>اعضای شورا</h2><p>مدل‌های API را انتخاب کنید؛ پاسخ‌های LMArena نیز در همین جلسه ثبت می‌شوند</p></div><span className="count">{selectedModels.length} / 6 انتخاب‌شده</span></div>
           <div className="provider-status-list">
             {providers.map(provider => <span key={provider.id} className={'provider-status ' + (provider.configured && provider.catalogOk ? 'provider-ready' : provider.configured ? 'provider-warning' : 'provider-off')}>
               <i/>{provider.name}: {provider.configured ? provider.catalogOk ? provider.modelCount + ' مدل' : 'خطای فهرست' : 'کلید تنظیم نشده'}
