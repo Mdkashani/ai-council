@@ -57,6 +57,18 @@ function authHeaders(apiKey: string): HeadersInit {
   }
 }
 
+// Upstream bodies may be HTML or truncated; never pass parser internals to the client.
+function parseUpstreamJson<T extends object>(raw: string): T {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error("Malformed upstream response")
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("Malformed upstream response")
+  return parsed as T
+}
+
 async function readProviderModels(providerId: ProviderId, apiKey: string): Promise<ModelRecord[]> {
   const provider = PROVIDERS[providerId]
   const headers: HeadersInit = providerId === "anthropic"
@@ -64,7 +76,7 @@ async function readProviderModels(providerId: ProviderId, apiKey: string): Promi
     : { "Authorization": `Bearer ${apiKey}` }
   const response = await fetch(`${provider.base}/models`, { headers, signal: AbortSignal.timeout(20000) })
   if (!response.ok) throw new Error(`${provider.name} returned HTTP ${response.status}`)
-  const payload = await response.json() as { data?: Array<Record<string, unknown>> }
+  const payload = parseUpstreamJson<{ data?: Array<Record<string, unknown>> }>(await response.text())
   return (payload.data ?? []).map(model => {
     const modelId = String(model.id ?? "")
     const pricing = model.pricing as { prompt?: string; completion?: string } | undefined
@@ -129,20 +141,23 @@ async function callProvider(providerId: ProviderId, apiKey: string, model: strin
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(90000)
   })
-  const payload = await response.json() as {
+  const raw = await response.text()
+  if (!response.ok) {
+    let providerError: string | undefined
+    try {
+      const failure = JSON.parse(raw) as { error?: { message?: string | { message?: string } }; message?: string }
+      const errorField = failure.error?.message
+      providerError = typeof errorField === "string" ? errorField : errorField?.message ?? failure.message
+    } catch {
+      providerError = undefined
+    }
+    throw new Error(providerError?.slice(0, 300) || `${provider.name} returned HTTP ${response.status}`)
+  }
+  const payload = parseUpstreamJson<{
     choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>
     content?: Array<{ type?: string; text?: string }>
-    error?: { message?: string | { message?: string } }
-    message?: string
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; input_tokens?: number; output_tokens?: number }
-  }
-  if (!response.ok) {
-    const errorField = payload.error?.message
-    const providerError = typeof errorField === "string"
-      ? errorField
-      : errorField?.message ?? payload.message
-    throw new Error(providerError || `${provider.name} returned HTTP ${response.status}`)
-  }
+  }>(raw)
 
   const rawContent = isAnthropic
     ? payload.content
@@ -150,7 +165,7 @@ async function callProvider(providerId: ProviderId, apiKey: string, model: strin
   const answer = typeof rawContent === "string"
     ? rawContent
     : Array.isArray(rawContent)
-      ? rawContent.filter(part => part.type === "text").map(part => part.text ?? "").join("\\n")
+      ? rawContent.filter(part => part.type === "text").map(part => part.text ?? "").join("\n")
       : ""
   const usage = payload.usage ? {
     prompt_tokens: payload.usage.prompt_tokens ?? payload.usage.input_tokens,
@@ -165,12 +180,19 @@ async function callProvider(providerId: ProviderId, apiKey: string, model: strin
 }
 
 async function runCouncil(request: Request, env: Env): Promise<Response> {
-  let body: { question?: unknown; models?: unknown }
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ ok: false, error: "Content-Type must be application/json" }, 415)
+  }
+  let parsed: unknown
   try {
-    body = await request.json() as typeof body
+    parsed = await request.json()
   } catch {
     return json({ ok: false, error: "Invalid JSON body" }, 400)
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return json({ ok: false, error: "Request body must be a JSON object" }, 400)
+  }
+  const body = parsed as { question?: unknown; models?: unknown }
 
   const question = typeof body.question === "string" ? body.question.trim() : ""
   const models = Array.isArray(body.models) ? body.models : []
@@ -179,6 +201,10 @@ async function runCouncil(request: Request, env: Env): Promise<Response> {
   if (models.length < 1 || models.length > MAX_MODELS) return json({ ok: false, error: `Select between 1 and ${MAX_MODELS} models` }, 400)
   if (!models.every(model => typeof model === "string" && model.length <= 260 && splitModelRef(model))) {
     return json({ ok: false, error: "One or more model references are invalid" }, 400)
+  }
+  // Duplicates would bill the same model more than once for one request.
+  if (new Set(models).size !== models.length) {
+    return json({ ok: false, error: "Each model may be selected only once" }, 400)
   }
 
   const answers = await Promise.all((models as string[]).map(async modelRef => {
