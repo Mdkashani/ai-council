@@ -24,6 +24,11 @@ From the Cloudflare dashboard, open **Workers & Pages → ai-council → Setting
 
 Never put provider keys in HTML, React source, browser storage, GitHub files, or screenshots.
 
+### Deployments
+
+- `main` is the production branch. Its build runs `npx wrangler deploy`.
+- Other branches are previews. Their build runs `npx wrangler versions upload`, which does not change production.
+
 ### API endpoints
 
 - `GET /api/health` — reports which provider keys are configured; never returns key values.
