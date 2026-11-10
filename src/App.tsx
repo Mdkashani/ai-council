@@ -60,8 +60,18 @@ function estimateMaxCost(models: ModelInfo[], questionLength: number): number | 
   return total
 }
 
+// Non-JSON responses (e.g. a gateway HTML error page) must not leak parser messages to the UI.
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return await response.json() as T
+  } catch {
+    throw new Error('پاسخ نامعتبر از سرور دریافت شد')
+  }
+}
+
 export default function App() {
   const [catalog, setCatalog] = useState<ModelInfo[]>([])
+  const [catalogReload, setCatalogReload] = useState(0)
   const [providers, setProviders] = useState<ProviderInfo[]>([])
   const [selectedModels, setSelectedModels] = useState<string[]>([])
   const [modelSearch, setModelSearch] = useState('')
@@ -94,17 +104,20 @@ export default function App() {
   const enabled = useMemo(() => selectedModels.map(id => catalog.find(m => m.id === id)).filter((m): m is ModelInfo => Boolean(m)), [selectedModels, catalog])
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase()
-    return catalog.filter(m => !selectedModels.includes(m.id) && (!q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))).slice(0, 15)
+    // Imported LMArena entries are display-only and must never be sent to the API.
+    return catalog.filter(m => m.provider !== 'lmarena' && !selectedModels.includes(m.id) && (!q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))).slice(0, 15)
   }, [catalog, modelSearch, selectedModels])
 
   useEffect(() => {
     let active = true
+    setCatalogLoading(true)
+    setCatalogError('')
     fetch('/api/models')
       .then(async response => {
-        const data = await response.json()
-        if (!response.ok || !data.ok) throw new Error(data.error || 'دریافت فهرست مدل‌ها ناموفق بود')
-        setProviders((data.providers ?? []) as ProviderInfo[])
-        return data.models as ModelInfo[]
+        const data = await readJson<{ ok?: boolean; error?: string; providers?: ProviderInfo[]; models?: ModelInfo[] }>(response)
+        if (!response.ok || !data.ok || !data.models) throw new Error(data.error || 'دریافت فهرست مدل‌ها ناموفق بود')
+        setProviders(data.providers ?? [])
+        return data.models
       })
       .then(models => {
         if (active) {
@@ -119,7 +132,7 @@ export default function App() {
         if (active) setCatalogLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [catalogReload])
 
   function toggleModel(id: string) {
     setConfirmPaid(false)
@@ -160,9 +173,9 @@ export default function App() {
         body: JSON.stringify({ question: submittedQuestion, models: selectedModels }),
         signal: controller.signal
       })
-      const data = await response.json()
-      if (!response.ok || !data.ok) throw new Error(data.error || 'درخواست شورا ناموفق بود')
-      setAnswers(data.answers as CouncilAnswer[])
+      const data = await readJson<{ ok?: boolean; error?: string; answers?: CouncilAnswer[] }>(response)
+      if (!response.ok || !data.ok || !Array.isArray(data.answers)) throw new Error(data.error || 'درخواست شورا ناموفق بود')
+      setAnswers(data.answers)
       setQuestion('')
     } catch (error) {
       const timedOut = error instanceof DOMException && error.name === 'AbortError'
@@ -223,7 +236,7 @@ export default function App() {
             </span>)}
           </div>
           {catalogLoading && <p className="catalog-status">در حال دریافت فهرست مدل‌ها از ارائه‌دهندگان فعال…</p>}
-          {catalogError && <div className="error-note">{catalogError}</div>}
+          {catalogError && <div className="error-note">{catalogError} <button className="secondary-btn" onClick={() => setCatalogReload(n => n + 1)}>تلاش مجدد</button></div>}
           {!catalogLoading && !catalogError && <div className="catalog-picker">
             <input value={modelSearch} onChange={e => setModelSearch(e.target.value)} placeholder="جست‌وجوی مدل؛ مثلاً GPT، Claude، Gemini…" aria-label="جست‌وجوی مدل"/>
             <div className="catalog-results">
@@ -260,7 +273,6 @@ export default function App() {
         <ArenaBridge question={activeQuestion || question} onImport={importArenaAnswer} />
 
         {requestError && <div className="error-note request-error">{requestError}{question.trim() && <button className="secondary-btn" onClick={handleSend} disabled={submitting}>تلاش مجدد</button>}</div>}
-
         {activeQuestion && <section className="results-section">
           <div className="results-heading"><div><div className="eyebrow">SESSION IN PROGRESS</div><h2>موضوع جلسه</h2><p className="active-question">{activeQuestion}</p></div><span className="round-badge">دور {round}</span></div>
           {submitting && <div className="catalog-status">درخواست به مدل‌ها ارسال شده؛ منتظر پاسخ هستیم…</div>}
@@ -270,10 +282,10 @@ export default function App() {
               const model = catalog.find(m => m.id === answer.modelId)
               const isOpen = expanded.includes(answer.modelId)
               return <article className="answer-card" key={answer.modelId}>
-                <div className="answer-head"><div className="answer-identity"><span className="avatar large">{model?.name.slice(0, 1).toUpperCase() ?? '?'}</span><div><b>{model?.name ?? answer.modelId}</b><small>{answer.ok ? 'پاسخ واقعی مدل' : 'خطای دریافت پاسخ'}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(answer.body || answer.error || '')} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(answer.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
+                <div className="answer-head"><div className="answer-identity"><span className="avatar large">{model?.name.slice(0, 1).toUpperCase() ?? '?'}</span><div><b>{model?.name ?? answer.modelId}</b><small>{!answer.ok ? 'خطای دریافت پاسخ' : model?.provider === 'lmarena' ? 'واردشده از LMArena (دستی)' : 'پاسخ واقعی مدل از API'}</small></div></div><div className="answer-tools"><span className="answer-number">۰{index + 1}</span><button className="icon-btn" onClick={() => copyText(answer.body || answer.error || '')} aria-label="کپی پاسخ"><Copy size={15}/></button><button className="icon-btn" onClick={() => toggleExpanded(answer.modelId)} aria-label="باز و بسته کردن">{isOpen ? <ChevronDown size={16}/> : <ArrowDown size={16}/>}</button></div></div>
                 {isOpen && <div className="answer-body">{answer.ok ? answer.body.split('\n').map((line, i) => line ? <p key={i}>{line}</p> : <div key={i} className="paragraph-gap"/>) : <p className="model-error">{answer.error || 'پاسخی دریافت نشد'}</p>}</div>}
                 {answer.usage?.total_tokens != null && <div className="token-meta">توکن مصرف‌شده: {answer.usage.total_tokens}</div>}
-                <div className="score-row"><span>ارزیابی انسانی</span><div className="score-controls">{['دقت','استدلال','وضوح','شواهد'].map((label, j) => <label key={label}><small>{label}</small><select value={scores[answer.modelId + j] ?? 0} onChange={e => setScores(s => ({...s, [answer.modelId + j]: Number(e.target.value)}))}><option value={0}>—</option>{[20,40,60,80,100].map(v => <option key={v} value={v}>{v}</option>)}</select></label>)}</div></div>
+                <div className="score-row"><span>ارزیابی انسانی</span><div className="score-controls">{['دقت','استدلال','وضوح','شواهد'].map((label, j) => <label key={label}><small>{label}</small><select value={scores[`${answer.modelId}|${j}`] ?? 0} onChange={e => setScores(s => ({...s, [`${answer.modelId}|${j}`]: Number(e.target.value)}))}><option value={0}>—</option>{[20,40,60,80,100].map(v => <option key={v} value={v}>{v}</option>)}</select></label>)}</div></div>
               </article>
             })}
           </div>
