@@ -137,9 +137,10 @@ async function callProvider(providerId: ProviderId, apiKey: string, model: strin
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; input_tokens?: number; output_tokens?: number }
   }
   if (!response.ok) {
-    const providerError = typeof payload.error === "string"
-      ? payload.error
-      : payload.error?.message ?? payload.message
+    const errorField = payload.error?.message
+    const providerError = typeof errorField === "string"
+      ? errorField
+      : errorField?.message ?? payload.message
     throw new Error(providerError || `${provider.name} returned HTTP ${response.status}`)
   }
 
@@ -182,7 +183,8 @@ async function runCouncil(request: Request, env: Env): Promise<Response> {
 
   const answers = await Promise.all((models as string[]).map(async modelRef => {
     const parsed = splitModelRef(modelRef)!
-    const apiKey = env[PROVIDERS[parsed.provider].envKey]
+    const rawKey = env[PROVIDERS[parsed.provider].envKey]
+    const apiKey = typeof rawKey === "string" ? rawKey : undefined
     if (!apiKey) return { modelId: modelRef, ok: false, body: "", error: `${PROVIDERS[parsed.provider].name} API key is not configured` }
     try {
       const result = await callProvider(parsed.provider, apiKey, parsed.model, question)
