@@ -150,7 +150,7 @@ async function callProvider(providerId: ProviderId, apiKey: string, model: strin
   const answer = typeof rawContent === "string"
     ? rawContent
     : Array.isArray(rawContent)
-      ? rawContent.filter(part => part.type === "text").map(part => part.text ?? "").join("\\n")
+      ? rawContent.filter(part => part.type === "text").map(part => part.text ?? "").join("\n")
       : ""
   const usage = payload.usage ? {
     prompt_tokens: payload.usage.prompt_tokens ?? payload.usage.input_tokens,

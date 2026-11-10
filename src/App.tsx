@@ -20,6 +20,7 @@ type ModelInfo = {
   provider: string
   access: string
   free?: boolean
+  pricing?: { prompt?: string; completion?: string } | null
 }
 type CouncilAnswer = {
   modelId: string
@@ -33,6 +34,30 @@ const modeLabels: Record<CouncilMode, { title: string; sub: string }> = {
   quick: { title: 'پاسخ سریع', sub: 'پاسخ‌های مستقل و موازی' },
   live: { title: 'شورای زنده', sub: 'نقد و واکنش متقابل' },
   deep: { title: 'مناظره عمیق', sub: 'بررسی چندمرحله‌ای و ساختاریافته' }
+}
+
+const MAX_QUESTION_CHARS = 12000
+const MAX_OUTPUT_TOKENS = 1600
+const REQUEST_TIMEOUT_MS = 150000
+
+// Label derived only from catalog pricing. Unknown pricing is never shown as free.
+function costLabel(model: ModelInfo): string {
+  if (model.free === true) return 'رایگان (طبق قیمت کاتالوگ)'
+  if (model.pricing?.prompt != null && model.pricing?.completion != null) return 'پولی'
+  return 'هزینه نامشخص'
+}
+
+// Conservative upper bound: about 1 token per 2 characters of input, plus the output cap.
+// Returns null when any paid model lacks reliable pricing, so no estimate is shown.
+function estimateMaxCost(models: ModelInfo[], questionLength: number): number | null {
+  let total = 0
+  for (const m of models) {
+    const prompt = Number(m.pricing?.prompt)
+    const completion = Number(m.pricing?.completion)
+    if (!Number.isFinite(prompt) || !Number.isFinite(completion)) return null
+    total += Math.ceil(questionLength / 2) * prompt + MAX_OUTPUT_TOKENS * completion
+  }
+  return total
 }
 
 export default function App() {
@@ -53,6 +78,7 @@ export default function App() {
   const [session, setSession] = useState(1)
   const [submitting, setSubmitting] = useState(false)
   const [requestError, setRequestError] = useState('')
+  const [confirmPaid, setConfirmPaid] = useState(false)
 
   function importArenaAnswer(modelName: string, body: string) {
     const slug = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -96,9 +122,23 @@ export default function App() {
   }, [])
 
   function toggleModel(id: string) {
+    setConfirmPaid(false)
     setSelectedModels(prev => prev.includes(id)
       ? prev.filter(item => item !== id)
       : prev.length < 6 ? [...prev, id] : prev)
+  }
+
+  // Models that may incur charges: anything not confirmed free by catalog pricing.
+  const paidSelected = enabled.filter(m => m.free !== true)
+  const maxCost = estimateMaxCost(paidSelected, question.trim().length)
+
+  // Paid sessions need two explicit clicks: first shows the estimate, second sends.
+  function handleSend() {
+    if (paidSelected.length > 0 && !confirmPaid) {
+      setConfirmPaid(true)
+      return
+    }
+    void startCouncil()
   }
 
   async function startCouncil() {
@@ -111,20 +151,28 @@ export default function App() {
     setRound(1)
     setScores({})
     setExpanded(selectedModels)
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
     try {
       const response = await fetch('/api/council', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: submittedQuestion, models: selectedModels })
+        body: JSON.stringify({ question: submittedQuestion, models: selectedModels }),
+        signal: controller.signal
       })
       const data = await response.json()
       if (!response.ok || !data.ok) throw new Error(data.error || 'درخواست شورا ناموفق بود')
       setAnswers(data.answers as CouncilAnswer[])
       setQuestion('')
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : 'خطای نامشخص در دریافت پاسخ‌ها')
+      const timedOut = error instanceof DOMException && error.name === 'AbortError'
+      setRequestError(timedOut
+        ? 'زمان دریافت پاسخ تمام شد. متن سؤال حفظ شده است؛ می‌توانید دوباره تلاش کنید.'
+        : error instanceof Error ? error.message : 'خطای نامشخص در دریافت پاسخ‌ها')
     } finally {
+      window.clearTimeout(timer)
       setSubmitting(false)
+      setConfirmPaid(false)
     }
   }
 
@@ -180,14 +228,14 @@ export default function App() {
             <input value={modelSearch} onChange={e => setModelSearch(e.target.value)} placeholder="جست‌وجوی مدل؛ مثلاً GPT، Claude، Gemini…" aria-label="جست‌وجوی مدل"/>
             <div className="catalog-results">
               {filteredModels.map(model => <button key={model.id} className="catalog-item" onClick={() => toggleModel(model.id)}>
-                <span><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')}</small><em>{model.free ? 'رایگان در OpenRouter' : model.access}</em></span><Plus size={15}/>
+                <span><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')}</small><em>{costLabel(model)}</em></span><Plus size={15}/>
               </button>)}
               {filteredModels.length === 0 && <p className="catalog-status">{catalog.length === 0 ? 'هیچ ارائه‌دهنده‌ای هنوز API Key فعال ندارد یا دریافت فهرست مدل‌ها ناموفق بوده است.' : 'مدلی با این عبارت پیدا نشد.'}</p>}
             </div>
           </div>}
           {enabled.length > 0 && <div className="model-grid selected-grid">
             {enabled.map((model, index) => <button key={model.id} className="model-chip selected" onClick={() => toggleModel(model.id)} title="برای حذف کلیک کنید">
-              <span className="avatar">{model.name.slice(0, 1).toUpperCase()}</span><span className="model-meta"><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')}</small></span><X size={14}/>
+              <span className="avatar">{model.name.slice(0, 1).toUpperCase()}</span><span className="model-meta"><b>{model.name}</b><small>{model.provider.toUpperCase()} · {model.id.split('::').slice(1).join('::')} · {costLabel(model)}</small></span><X size={14}/>
             </button>)}
           </div>}
           {selectedModels.length >= 6 && <p className="catalog-status">حداکثر شش مدل انتخاب شده است. برای افزودن مدل دیگر، ابتدا یکی را حذف کنید.</p>}
@@ -204,13 +252,14 @@ export default function App() {
 
         <section className="composer-card">
           <div className="composer-label"><Sparkles size={16}/> موضوع مورد بررسی</div>
-          <textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder="پرسش یا مسئله‌ای را برای بررسی شورا وارد کنید..." rows={3}/>
-          <div className="composer-bottom"><span>{selectedModels.length === 0 ? 'ابتدا حداقل یک مدل انتخاب کنید' : 'پاسخ مستقیم از مدل‌های انتخاب‌شده دریافت می‌شود'}</span><button className="send-btn" onClick={startCouncil} disabled={!question.trim() || selectedModels.length === 0 || submitting || catalogLoading}>{submitting ? 'در حال دریافت پاسخ‌ها…' : 'شروع جلسه'} <Send size={16}/></button></div>
+          <textarea value={question} onChange={e => { setQuestion(e.target.value); setConfirmPaid(false) }} maxLength={MAX_QUESTION_CHARS} placeholder="پرسش یا مسئله‌ای را برای بررسی شورا وارد کنید..." rows={3}/>
+          {confirmPaid && <div className="notice"><ShieldCheck size={16}/><span><b>این جلسه ممکن است هزینه داشته باشد.</b> مدل‌های پولی یا با قیمت نامشخص: {paidSelected.map(m => m.name).join('، ')}. {maxCost == null ? 'برای این مدل‌ها تخمین قابل‌اطمینان وجود ندارد.' : `حداکثر تخمینی: حدود $${maxCost.toFixed(4)} (بر اساس قیمت کاتالوگ و سقف ${MAX_OUTPUT_TOKENS} توکن خروجی).`} برای ارسال، دکمه «تأیید و ارسال» را بزنید.</span><button className="secondary-btn" onClick={() => setConfirmPaid(false)}>انصراف</button></div>}
+          <div className="composer-bottom"><span>{selectedModels.length === 0 ? 'ابتدا حداقل یک مدل انتخاب کنید' : 'پاسخ مستقیم از مدل‌های انتخاب‌شده دریافت می‌شود'}</span><button className="send-btn" onClick={handleSend} disabled={!question.trim() || selectedModels.length === 0 || submitting || catalogLoading}>{submitting ? 'در حال دریافت پاسخ‌ها…' : confirmPaid ? 'تأیید و ارسال' : 'شروع جلسه'} <Send size={16}/></button></div>
         </section>
 
         <ArenaBridge question={activeQuestion || question} onImport={importArenaAnswer} />
 
-        {requestError && <div className="error-note request-error">{requestError}</div>}
+        {requestError && <div className="error-note request-error">{requestError}{question.trim() && <button className="secondary-btn" onClick={handleSend} disabled={submitting}>تلاش مجدد</button>}</div>}
 
         {activeQuestion && <section className="results-section">
           <div className="results-heading"><div><div className="eyebrow">SESSION IN PROGRESS</div><h2>موضوع جلسه</h2><p className="active-question">{activeQuestion}</p></div><span className="round-badge">دور {round}</span></div>
